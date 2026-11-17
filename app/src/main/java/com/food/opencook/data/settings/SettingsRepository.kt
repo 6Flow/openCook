@@ -95,6 +95,26 @@ class SettingsRepository @Inject constructor(
     val swipeHintSeenPantry: Flow<Boolean> = pref { it[SWIPE_HINT_SEEN_PANTRY] ?: false }
     val swipeHintSeenPlan: Flow<Boolean> = pref { it[SWIPE_HINT_SEEN_PLAN] ?: false }
 
+    // ---- Shopping calculator (device-local, like the original calculator app) -----------
+
+    /** Trip budget; 0 = no budget, "Remaining" shows "--". */
+    val shoppingBudget: Flow<Double> = pref { (it[SHOPPING_BUDGET] ?: 0f).toDouble() }
+    /** Sales tax added on top of shelf prices, in percent. 0 where prices include VAT. */
+    val shoppingTaxRate: Flow<Double> = pref { (it[SHOPPING_TAX_RATE] ?: 0f).toDouble() }
+    /** Currency symbol for prices; empty = the device locale's own symbol. */
+    val currencySymbol: Flow<String> = pref { it[CURRENCY_SYMBOL] ?: "" }
+    /** Unit the "by weight" mode prices in (kg, lb, …). */
+    val weightUnit: Flow<String> = pref { it[WEIGHT_UNIT] ?: "kg" }
+
+    suspend fun setShoppingCalculator(budget: Double, taxRate: Double, symbol: String, weightUnit: String) {
+        dataStore.edit {
+            it[SHOPPING_BUDGET] = budget.coerceAtLeast(0.0).toFloat()
+            it[SHOPPING_TAX_RATE] = taxRate.coerceIn(0.0, 100.0).toFloat()
+            it[CURRENCY_SYMBOL] = symbol.trim()
+            it[WEIGHT_UNIT] = weightUnit.trim().ifEmpty { "kg" }
+        }
+    }
+
     suspend fun setSwipeHintSeenShopping() {
         dataStore.edit { it[SWIPE_HINT_SEEN_SHOPPING] = true }
     }
@@ -338,6 +358,10 @@ class SettingsRepository @Inject constructor(
         val FONT_SCALE = floatPreferencesKey("font_scale")
         val LOCAL_ONLY = booleanPreferencesKey("local_only")
         val SWIPE_HINT_SEEN_SHOPPING = booleanPreferencesKey("swipe_hint_seen_shopping")
+        val SHOPPING_BUDGET = floatPreferencesKey("shopping_budget")
+        val SHOPPING_TAX_RATE = floatPreferencesKey("shopping_tax_rate")
+        val CURRENCY_SYMBOL = stringPreferencesKey("currency_symbol")
+        val WEIGHT_UNIT = stringPreferencesKey("weight_unit")
         val SWIPE_HINT_SEEN_PANTRY = booleanPreferencesKey("swipe_hint_seen_pantry")
         val SWIPE_HINT_SEEN_PLAN = booleanPreferencesKey("swipe_hint_seen_plan")
         val CONTENT_LANGUAGE = stringPreferencesKey("content_language")

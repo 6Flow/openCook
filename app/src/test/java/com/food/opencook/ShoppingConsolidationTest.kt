@@ -31,6 +31,8 @@ import com.food.opencook.sync.Hlc
 import com.food.opencook.sync.MessageRecorder
 import com.food.opencook.sync.Stamper
 import com.food.opencook.sync.SyncTrigger
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -390,5 +392,53 @@ class ShoppingConsolidationTest {
         assertTrue(r.addFromRecipe(rec, sourceDate = "2026-08-15") != null)
         assertEquals(null, r.addFromRecipe(rec, sourceDate = "2026-08-15"))
         assertEquals(1, dao.items.size)
+    }
+
+    @Test
+    fun `a recipe-screen add blocks the same dish from the planner`() = runTest {
+        val dao = InMemoryShoppingDao()
+        val r = repo(dao)
+        val rec = recipe("r1", "Zwiebeln" to 500.0)
+        r.addFromRecipe(rec) // recipe screen, no day
+        assertNull(r.addFromRecipe(rec, sourceDate = "2026-08-15")) // planner, same dish
+        assertEquals(500.0, dao.items.single().quantity!!, 0.0001)
+    }
+
+    @Test
+    fun `a shared line blocks a re-add of its second dish`() = runTest {
+        val dao = InMemoryShoppingDao()
+        val r = repo(dao)
+        r.addFromRecipe(recipe("r1", "Nudeln" to 400.0))
+        r.addFromRecipe(recipe("r2", "Nudeln" to 100.0))
+        assertNull(r.addFromRecipe(recipe("r2", "Nudeln" to 100.0)))
+        assertEquals(500.0, dao.items.single().quantity!!, 0.0001)
+    }
+
+    @Test
+    fun `a double tap does not double the quantities`() = runTest {
+        val dao = InMemoryShoppingDao()
+        val r = repo(dao)
+        val rec = recipe("r1", "Zwiebeln" to 500.0)
+        awaitAll(async { r.addFromRecipe(rec) }, async { r.addFromRecipe(rec) })
+        assertEquals(500.0, dao.items.single().quantity!!, 0.0001)
+    }
+
+    @Test
+    fun `price and count survive consolidation and clamp sensibly`() = runTest {
+        val dao = InMemoryShoppingDao()
+        val r = repo(dao)
+        r.addItem("Milch", manual = true)
+        val id = dao.items.single().id
+        r.setPrice(id, 18.99)
+        r.setBuyQty(id, 0.0) // stepper never goes below one piece
+        assertEquals(1.0, dao.items.single().buyQty!!, 0.0001)
+        r.setBuyQty(id, 3.0)
+        r.addItem("Milch", manual = true) // merges into the same line
+        assertEquals(18.99, dao.items.single().price!!, 0.0001)
+        assertEquals(3.0, dao.items.single().buyQty!!, 0.0001)
+        r.setByWeight(id, true) // weight unknown until entered
+        assertNull(dao.items.single().buyQty)
+        r.setPrice(id, 0.0)
+        assertNull(dao.items.single().price)
     }
 }

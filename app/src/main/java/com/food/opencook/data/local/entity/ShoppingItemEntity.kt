@@ -47,6 +47,12 @@ data class ShoppingItemEntity(
      * Distinct from [sourceRecipeId], which keeps the single first-dish provenance the
      * replace-the-dish flow relies on. */
     val sourceRecipeIds: String? = null,
+    /** Shopping-calculator price: per piece, or per weight unit when [byWeight]. Null = not entered. */
+    val price: Double? = null,
+    /** How many you buy (stepper), or the weight when [byWeight]. Null = default (1 piece / no weight yet). */
+    val buyQty: Double? = null,
+    /** Priced by weight (price per kg × weight) instead of per piece. */
+    val byWeight: Boolean = false,
     val createdAt: Long,
     val updatedAt: Long,
 )

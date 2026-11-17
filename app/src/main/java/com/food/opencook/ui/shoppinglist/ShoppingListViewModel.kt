@@ -30,6 +30,8 @@ import com.food.opencook.repository.ShoppingRepository
 import com.food.opencook.repository.SuggestionRepository
 import com.food.opencook.util.GroceryCategory
 import com.food.opencook.util.IngredientMatch
+import com.food.opencook.util.MoneyFormat
+import com.food.opencook.util.ShoppingMath
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -159,10 +161,42 @@ class ShoppingListViewModel @Inject constructor(
     fun clearChecked() = viewModelScope.launch { repository.checkoutChecked() }
     fun clearAll() = viewModelScope.launch { repository.clearAll() }
 
-    /** Re-add a just-deleted item (Undo). Checked state isn't restored. */
-    fun restore(item: ShoppingItemEntity) = viewModelScope.launch {
-        repository.addItem(item.text, item.quantity, item.unit, item.sourceRecipeId, item.sourceDate, item.manual)
+    /** Put a just-deleted item back exactly as it was (Undo) — price and count included. */
+    fun restore(item: ShoppingItemEntity) = viewModelScope.launch { repository.restoreItem(item) }
+
+    // ---- Shopping calculator ---------------------------------------------------------------
+
+    /** Budget, tax rate, currency symbol and weight unit — the calculator's settings. */
+    data class CalculatorSettings(
+        val budget: Double = 0.0,
+        val taxRate: Double = 0.0,
+        val symbol: String = "",
+        val weightUnit: String = "kg",
+    ) {
+        val money: MoneyFormat get() = MoneyFormat(symbol)
     }
+
+    val calculatorSettings: StateFlow<CalculatorSettings> =
+        combine(
+            settings.shoppingBudget,
+            settings.shoppingTaxRate,
+            settings.currencySymbol,
+            settings.weightUnit,
+        ) { budget, tax, symbol, unit -> CalculatorSettings(budget, tax, symbol, unit) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalculatorSettings())
+
+    /** Live subtotal / tax / total / in-trolley / remaining over the lines the list shows. */
+    val totals: StateFlow<ShoppingMath.Totals> =
+        combine(items, calculatorSettings) { rows, cfg ->
+            ShoppingMath.totals(rows.map { it.item }, cfg.taxRate, cfg.budget)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ShoppingMath.Totals())
+
+    fun saveCalculatorSettings(budget: Double, taxRate: Double, symbol: String, weightUnit: String) =
+        viewModelScope.launch { settings.setShoppingCalculator(budget, taxRate, symbol, weightUnit) }
+
+    fun setPrice(id: String, price: Double?) = viewModelScope.launch { repository.setPrice(id, price) }
+    fun setBuyQty(id: String, qty: Double) = viewModelScope.launch { repository.setBuyQty(id, qty) }
+    fun setByWeight(id: String, byWeight: Boolean) = viewModelScope.launch { repository.setByWeight(id, byWeight) }
 
     /**
      * "Schon zu Hause" / "Hab ich schon": move the item off the list and into the pantry.

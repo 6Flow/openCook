@@ -710,4 +710,26 @@
     <string name="about_privacy_subtitle">Pas de compte, pas de cloud, pas de traçage. La synchronisation reste sur votre propre réseau.</string>
     <string name="about_support">Soutenir le projet</string>
     <string name="about_support_subtitle">Devenir sponsor GitHub</string>
+    <!-- Shopping calculator -->
+    <string name="calc_total">Total</string>
+    <string name="calc_subtotal">Sous-total</string>
+    <string name="calc_tax">Taxe</string>
+    <string name="calc_remaining">Restant</string>
+    <string name="calc_in_cart">Dans le chariot : %1$s (%2$d sur %3$d)</string>
+    <string name="calc_unpriced">%1$d sans prix</string>
+    <string name="calc_settings">Budget et taxe</string>
+    <string name="calc_budget">Budget (0 = aucun)</string>
+    <string name="calc_tax_rate">Taxe ajoutée, en pourcentage</string>
+    <string name="calc_currency">Symbole monétaire (vide = par défaut)</string>
+    <string name="calc_weight_unit">Unité de poids</string>
+    <string name="calc_price">Prix</string>
+    <string name="calc_price_per">Prix/%1$s</string>
+    <string name="calc_weight">Poids</string>
+    <string name="calc_qty">Qté</string>
+    <string name="calc_qty_more">Un de plus</string>
+    <string name="calc_qty_less">Un de moins</string>
+    <string name="calc_mode_toggle">Basculer entre à la pièce et au poids</string>
+    <string name="calc_in_cart_section">Dans le chariot</string>
+    <string name="calc_cancel">Annuler</string>
+    <string name="calc_save">Enregistrer</string>
 </resources>

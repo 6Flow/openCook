@@ -709,4 +709,26 @@
     <string name="about_privacy_subtitle">Sin cuenta, sin nube, sin rastreo. La sincronización se queda en tu propia red.</string>
     <string name="about_support">Apoya el proyecto</string>
     <string name="about_support_subtitle">Patrocina el proyecto en GitHub</string>
+    <!-- Shopping calculator -->
+    <string name="calc_total">Total</string>
+    <string name="calc_subtotal">Subtotal</string>
+    <string name="calc_tax">Impuesto</string>
+    <string name="calc_remaining">Restante</string>
+    <string name="calc_in_cart">En el carrito: %1$s (%2$d de %3$d)</string>
+    <string name="calc_unpriced">%1$d sin precio</string>
+    <string name="calc_settings">Presupuesto e impuesto</string>
+    <string name="calc_budget">Presupuesto (0 = ninguno)</string>
+    <string name="calc_tax_rate">Impuesto añadido, en porcentaje</string>
+    <string name="calc_currency">Símbolo de moneda (vacío = predeterminado)</string>
+    <string name="calc_weight_unit">Unidad de peso</string>
+    <string name="calc_price">Precio</string>
+    <string name="calc_price_per">Precio/%1$s</string>
+    <string name="calc_weight">Peso</string>
+    <string name="calc_qty">Cant.</string>
+    <string name="calc_qty_more">Uno más</string>
+    <string name="calc_qty_less">Uno menos</string>
+    <string name="calc_mode_toggle">Cambiar entre por unidad y por peso</string>
+    <string name="calc_in_cart_section">En el carrito</string>
+    <string name="calc_cancel">Cancelar</string>
+    <string name="calc_save">Guardar</string>
 </resources>

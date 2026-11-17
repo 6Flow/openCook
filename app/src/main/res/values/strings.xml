@@ -695,4 +695,26 @@
     <string name="about_privacy_subtitle">No account, no cloud, no tracking. Sync stays on your own network.</string>
     <string name="about_support">Support the project</string>
     <string name="about_support_subtitle">Become a GitHub sponsor</string>
+    <!-- Shopping calculator -->
+    <string name="calc_total">Total</string>
+    <string name="calc_subtotal">Subtotal</string>
+    <string name="calc_tax">Tax</string>
+    <string name="calc_remaining">Remaining</string>
+    <string name="calc_in_cart">In trolley: %1$s (%2$d of %3$d)</string>
+    <string name="calc_unpriced">%1$d without a price</string>
+    <string name="calc_settings">Budget &amp; tax</string>
+    <string name="calc_budget">Budget (0 = none)</string>
+    <string name="calc_tax_rate">Sales tax added on top, in percent</string>
+    <string name="calc_currency">Currency symbol (empty = device default)</string>
+    <string name="calc_weight_unit">Weight unit</string>
+    <string name="calc_price">Price</string>
+    <string name="calc_price_per">Price/%1$s</string>
+    <string name="calc_weight">Weight</string>
+    <string name="calc_qty">Qty</string>
+    <string name="calc_qty_more">One more</string>
+    <string name="calc_qty_less">One less</string>
+    <string name="calc_mode_toggle">Switch between per piece and by weight</string>
+    <string name="calc_in_cart_section">In trolley</string>
+    <string name="calc_cancel">Cancel</string>
+    <string name="calc_save">Save</string>
 </resources>

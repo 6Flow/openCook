@@ -751,4 +751,26 @@
     <string name="about_privacy_subtitle">لا حساب ولا سحابة ولا تتبع. تبقى المزامنة ضمن شبكتك الخاصة.</string>
     <string name="about_support">ادعم المشروع</string>
     <string name="about_support_subtitle">كن راعيًا على GitHub</string>
+    <!-- Shopping calculator -->
+    <string name="calc_total">المجموع</string>
+    <string name="calc_subtotal">المجموع الفرعي</string>
+    <string name="calc_tax">الضريبة</string>
+    <string name="calc_remaining">المتبقي</string>
+    <string name="calc_in_cart">في العربة: %1$s (%2$d من %3$d)</string>
+    <string name="calc_unpriced">%1$d بدون سعر</string>
+    <string name="calc_settings">الميزانية والضريبة</string>
+    <string name="calc_budget">الميزانية (0 = بلا)</string>
+    <string name="calc_tax_rate">الضريبة المضافة بالنسبة المئوية</string>
+    <string name="calc_currency">رمز العملة (فارغ = افتراضي الجهاز)</string>
+    <string name="calc_weight_unit">وحدة الوزن</string>
+    <string name="calc_price">السعر</string>
+    <string name="calc_price_per">السعر/%1$s</string>
+    <string name="calc_weight">الوزن</string>
+    <string name="calc_qty">الكمية</string>
+    <string name="calc_qty_more">واحد إضافي</string>
+    <string name="calc_qty_less">واحد أقل</string>
+    <string name="calc_mode_toggle">التبديل بين بالقطعة وبالوزن</string>
+    <string name="calc_in_cart_section">في العربة</string>
+    <string name="calc_cancel">إلغاء</string>
+    <string name="calc_save">حفظ</string>
 </resources>

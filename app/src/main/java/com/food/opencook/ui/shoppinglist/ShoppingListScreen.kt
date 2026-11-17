@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -48,6 +50,25 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import com.food.opencook.util.MoneyFormat
+import com.food.opencook.util.ShoppingMath
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -67,7 +88,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,11 +105,9 @@ import androidx.compose.ui.draganddrop.DragAndDropTransferData
 import androidx.compose.ui.draganddrop.mimeTypes
 import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -103,9 +121,6 @@ import com.food.opencook.data.local.entity.ShoppingItemEntity
 import com.food.opencook.ui.components.CategoryHeader
 import com.food.opencook.ui.components.ConfettiOverlay
 import com.food.opencook.ui.components.KeepScreenOn
-import com.food.opencook.ui.components.SwipeActionRow
-import com.food.opencook.ui.components.SwipeConfirmEvent
-import com.food.opencook.ui.components.SwipeConfirmLayer
 import com.food.opencook.ui.theme.Spacing
 import com.food.opencook.util.GroceryCategories
 import com.food.opencook.util.GroceryCategory
@@ -128,14 +143,20 @@ fun ShoppingListBody(
     val items by viewModel.items.collectAsStateWithLifecycle()
     val skipped by viewModel.skippedItems.collectAsStateWithLifecycle()
     val allChecked by viewModel.allChecked.collectAsStateWithLifecycle()
-    val swipeHintSeen by viewModel.swipeHintSeen.collectAsStateWithLifecycle()
-    // Confirmation-glow overlay, hosted at list level so it outlives the removed row.
-    var swipeEvent by remember { mutableStateOf<SwipeConfirmEvent?>(null) }
-    var swipeTick by remember { mutableIntStateOf(0) }
-    var listBoxOffset by remember { mutableStateOf(Offset.Zero) }
-    val onSwipeConfirm: (Boolean, Rect) -> Unit = { deleting, bounds ->
-        swipeTick += 1
-        swipeEvent = SwipeConfirmEvent(bounds, deleting, swipeTick)
+    // Shopping calculator (price × qty, tax, budget) — see ShoppingMath.
+    val totals by viewModel.totals.collectAsStateWithLifecycle()
+    val calc by viewModel.calculatorSettings.collectAsStateWithLifecycle()
+    val money = remember(calc.symbol) { calc.money }
+    var showCalcSettings by remember { mutableStateOf(false) }
+    if (showCalcSettings) {
+        CalculatorSettingsDialog(
+            current = calc,
+            onDismiss = { showCalcSettings = false },
+            onSave = { budget, tax, symbol, unit ->
+                viewModel.saveCalculatorSettings(budget, tax, symbol, unit)
+                showCalcSettings = false
+            },
+        )
     }
 
     // Confetti only on a genuine finish: arm once there are open items, fire when they all
@@ -181,7 +202,7 @@ fun ShoppingListBody(
     // Cap the content width on tablets/landscape and centre it, so the item name and
     // its action menu stay close together — a full-width row pushed the menu to the far
     // edge and made it easy to delete the wrong line. On phones this is a no-op.
-    Box(modifier.fillMaxSize().onGloballyPositioned { listBoxOffset = it.positionInRoot() }) {
+    Box(modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().padding(horizontal = Spacing.screen),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -190,6 +211,16 @@ fun ShoppingListBody(
         val visible = remember(items, searchQuery) {
             if (searchQuery.isNullOrBlank()) items
             else items.filter { it.item.text.contains(searchQuery, ignoreCase = true) }
+        }
+
+        // The calculator header: total, subtotal, tax, remaining budget, what's in the trolley.
+        if (items.isNotEmpty() && searchQuery == null) {
+            CalculatorSummary(
+                totals = totals,
+                money = money,
+                onSettings = { showCalcSettings = true },
+                modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth(),
+            )
         }
 
         when {
@@ -216,14 +247,16 @@ fun ShoppingListBody(
             // or drag frame is the difference between a smooth list and a sticky one.
             // While an item is dragged every aisle is shown, so an empty one can be a target (#41).
             val dragging = remember { mutableStateOf(false) }
-            val grouped = remember(visible, overrides, dragging.value) {
+            // Like the calculator app, ticked lines move out of the way into an "In trolley"
+            // section at the bottom (compact, tap to untick) instead of staying in their aisle.
+            val openRows = remember(visible) { visible.filterNot { it.item.checked } }
+            val cartRows = remember(visible) { visible.filter { it.item.checked } }
+            val grouped = remember(openRows, overrides, dragging.value) {
                 GroceryCategories.sections(
-                    visible.groupBy { GroceryCategories.categorize(it.item.text, overrides) },
+                    openRows.groupBy { GroceryCategories.categorize(it.item.text, overrides) },
                     includeEmpty = dragging.value,
                 )
             }
-            // The very first row peeks its swipe action once (one-time discoverability hint).
-            val firstRowId = grouped.firstNotNullOfOrNull { it.second.firstOrNull() }?.item?.id
             // Every list key (headers + rows) → its section's category, for drop hit-testing.
             val keyCategory = remember(grouped) {
                 buildMap {
@@ -344,16 +377,53 @@ fun ShoppingListBody(
                         val item = row.item
                         ShoppingRow(
                             row = row,
+                            calc = calc,
+                            money = money,
                             onToggle = { viewModel.setChecked(item.id, it) },
                             onAlreadyHome = { alreadyHomeWithHint(item) },
                             onMarkDone = { adaptWithUndo(item) },
                             onDelete = { deleteWithUndo(item) },
-                            onSwipeAlreadyHome = { viewModel.markAlreadyAtHome(item) },
-                            onSwipeDelete = { viewModel.delete(item.id) },
-                            onConfirm = onSwipeConfirm,
+                            onPrice = { viewModel.setPrice(item.id, it) },
+                            onQty = { viewModel.setBuyQty(item.id, it) },
+                            onByWeight = { viewModel.setByWeight(item.id, it) },
                             modifier = Modifier.animateItem(),
-                            peek = !swipeHintSeen && item.id == firstRowId,
-                            onPeekShown = { viewModel.markSwipeHintSeen() },
+                        )
+                    }
+                }
+                if (cartRows.isNotEmpty()) {
+                    item(key = "h_in_cart") {
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = Spacing.md, bottom = Spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Outlined.ShoppingCart,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                stringResource(R.string.calc_in_cart_section) + " · " + money.format(totals.inCart),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = Spacing.sm),
+                            )
+                        }
+                    }
+                    items(cartRows, key = { it.item.id }) { row ->
+                        val item = row.item
+                        ShoppingRow(
+                            row = row,
+                            calc = calc,
+                            money = money,
+                            onToggle = { viewModel.setChecked(item.id, it) },
+                            onAlreadyHome = { alreadyHomeWithHint(item) },
+                            onMarkDone = { adaptWithUndo(item) },
+                            onDelete = { deleteWithUndo(item) },
+                            onPrice = { viewModel.setPrice(item.id, it) },
+                            onQty = { viewModel.setBuyQty(item.id, it) },
+                            onByWeight = { viewModel.setByWeight(item.id, it) },
+                            modifier = Modifier.animateItem(),
                         )
                     }
                 }
@@ -364,11 +434,6 @@ fun ShoppingListBody(
         // Drawn above the list (and not intercepting taps) so the burst rains over the whole
         // screen the moment the last item is checked off.
         ConfettiOverlay(visible = showConfetti, onFinished = { showConfetti = false })
-        SwipeConfirmLayer(
-            event = swipeEvent,
-            boxOffsetInRoot = listBoxOffset,
-            addLabel = stringResource(R.string.swipe_to_pantry),
-        )
     }
 
 }
@@ -461,46 +526,42 @@ private fun SkippedChip(
 // Block-based dragAndDropSource is deprecated but is the only variant that triggers on a
 // real long-press (the plain-drag overloads fight the LazyColumn scroll) — same reasoning
 // as the meal planner's PlannedRow.
+//
+// No swipe on this list any more: a stray swipe while scrolling used to throw lines away.
+// Remove / "already at home" live in the ⋮ menu (Remove keeps its Undo snackbar).
 @Suppress("DEPRECATION")
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ShoppingRow(
     row: ShoppingRowUi,
+    calc: ShoppingListViewModel.CalculatorSettings,
+    money: MoneyFormat,
     onToggle: (Boolean) -> Unit,
-    // Menu callbacks keep their snackbar/undo (no overlay there); swipe callbacks are plain
-    // (the confirmation overlay is the feedback, no snackbar on swipe).
     onAlreadyHome: () -> Unit,
     onMarkDone: () -> Unit,
     onDelete: () -> Unit,
-    onSwipeAlreadyHome: () -> Unit,
-    onSwipeDelete: () -> Unit,
-    onConfirm: (deleting: Boolean, boundsInRoot: Rect) -> Unit,
+    onPrice: (Double?) -> Unit,
+    onQty: (Double) -> Unit,
+    onByWeight: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    peek: Boolean = false,
-    onPeekShown: () -> Unit = {},
 ) {
     val item = row.item
-    var menuOpen by remember { mutableStateOf(false) }
     // Captured here because the drag-shadow lambda below runs in DrawScope (no theme access).
     val shadowColor = MaterialTheme.colorScheme.surfaceContainerHighest
-    // Swipe is an accelerator: left = delete, right = "already at home" (→ pantry). The
-    // visible icon buttons keep both actions discoverable; the ⋮ holds the rare "not found".
-    SwipeActionRow(
-        onDelete = onSwipeDelete,
-        onAction = onSwipeAlreadyHome,
-        actionIcon = Icons.Outlined.Home,
-        actionLabel = stringResource(R.string.shopping_already_home),
-        onConfirm = onConfirm,
-        modifier = modifier.padding(vertical = Spacing.xs),
-        peek = peek,
-        onPeekShown = onPeekShown,
+    val line = ShoppingMath.lineTotal(item)
+    // Each line is its own card so it reads as one bounded tap target — important on
+    // wide screens where name and actions would otherwise sit far apart.
+    Card(
+        modifier.fillMaxWidth().padding(vertical = Spacing.xs),
+        colors = CardDefaults.cardColors(
+            containerColor = if (item.checked) {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            },
+        ),
     ) {
-        // Each line is its own card so it reads as one bounded tap target — important on
-        // wide screens where name and actions would otherwise sit far apart.
-        Card(
-            Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        ) {
+        Column(Modifier.fillMaxWidth()) {
             Row(
                 Modifier.fillMaxWidth()
                     // ONE detector for both gestures (a separate .clickable would swallow the
@@ -529,10 +590,18 @@ private fun ShoppingRow(
                     Text(
                         text = Numbers.displayIngredient(item.quantity, item.unit, item.text),
                         style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (item.checked) FontWeight.Normal else FontWeight.Medium,
                         textDecoration = if (item.checked) TextDecoration.LineThrough else null,
                         color = if (item.checked) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface,
                     )
-                    if (row.recipeNames.isNotEmpty()) {
+                    if (item.checked && line != null) {
+                        // Compact "in the trolley" summary, as in the calculator app.
+                        Text(
+                            text = lineDetails(item, calc.weightUnit, money),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (row.recipeNames.isNotEmpty()) {
                         Text(
                             text = stringResource(R.string.shopping_needed_for, row.recipeNames.joinToString(", ")),
                             style = MaterialTheme.typography.bodySmall,
@@ -540,32 +609,349 @@ private fun ShoppingRow(
                         )
                     }
                 }
-                // Single overflow with the full action list; swipe accelerates delete + "→ pantry".
-                Box {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.shopping_actions))
+                if (line != null && !item.checked) {
+                    Text(
+                        money.format(line),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = Spacing.xs),
+                    )
+                }
+                ShoppingRowMenu(item.checked, onAlreadyHome, onMarkDone, onDelete)
+            }
+            if (!item.checked) {
+                // Price · how many (stepper) or weight · mode switch — the calculator row.
+                Row(
+                    Modifier.fillMaxWidth()
+                        .padding(start = Spacing.sm, end = Spacing.sm, bottom = Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AmountField(
+                        value = item.price,
+                        placeholder = if (item.byWeight) {
+                            stringResource(R.string.calc_price_per, calc.weightUnit)
+                        } else {
+                            stringResource(R.string.calc_price)
+                        },
+                        prefix = money.symbol,
+                        suffix = "",
+                        onCommit = onPrice,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(Spacing.sm))
+                    if (item.byWeight) {
+                        AmountField(
+                            value = item.buyQty,
+                            placeholder = stringResource(R.string.calc_weight),
+                            prefix = "",
+                            suffix = calc.weightUnit,
+                            maxDecimals = 3,
+                            onCommit = { onQty(it ?: 0.0) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        QtyStepper(
+                            qty = ShoppingMath.effectiveQty(item),
+                            onChange = onQty,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        if (!item.checked) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.shopping_already_home)) },
-                                leadingIcon = { Icon(Icons.Outlined.Home, contentDescription = null) },
-                                onClick = { menuOpen = false; onAlreadyHome() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.shopping_nf_adapt)) },
-                                leadingIcon = { Icon(Icons.Outlined.Check, contentDescription = null) },
-                                onClick = { menuOpen = false; onMarkDone() },
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.shopping_delete)) },
-                            leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
-                            onClick = { menuOpen = false; onDelete() },
+                    Spacer(Modifier.width(Spacing.sm))
+                    FilledTonalButton(
+                        onClick = { onByWeight(!item.byWeight) },
+                        contentPadding = PaddingValues(horizontal = Spacing.sm),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.height(44.dp).widthIn(min = 52.dp),
+                    ) {
+                        Text(
+                            if (item.byWeight) calc.weightUnit else stringResource(R.string.calc_qty),
+                            style = MaterialTheme.typography.labelMedium,
                         )
                     }
                 }
             }
         }
     }
+}
+
+/** "2 × R15,00 = R30,00" or "1,25 kg × R80,00/kg = R100,00". */
+private fun lineDetails(item: ShoppingItemEntity, weightUnit: String, money: MoneyFormat): String {
+    val qty = ShoppingMath.effectiveQty(item)
+    val price = item.price ?: 0.0
+    val total = money.format(price * qty)
+    return if (item.byWeight) {
+        "${ShoppingMath.plain(qty, 3)} $weightUnit × ${money.format(price)}/$weightUnit = $total"
+    } else {
+        "${ShoppingMath.plain(qty)} × ${money.format(price)} = $total"
+    }
+}
+
+@Composable
+private fun ShoppingRowMenu(
+    checked: Boolean,
+    onAlreadyHome: () -> Unit,
+    onMarkDone: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { menuOpen = true }) {
+            Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.shopping_actions))
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            if (!checked) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.shopping_already_home)) },
+                    leadingIcon = { Icon(Icons.Outlined.Home, contentDescription = null) },
+                    onClick = { menuOpen = false; onAlreadyHome() },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.shopping_nf_adapt)) },
+                    leadingIcon = { Icon(Icons.Outlined.Check, contentDescription = null) },
+                    onClick = { menuOpen = false; onMarkDone() },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.shopping_delete)) },
+                leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+                onClick = { menuOpen = false; onDelete() },
+            )
+        }
+    }
+}
+
+/**
+ * Compact number input for price / weight. Edits stay local while typing and are written
+ * once — when the field loses focus, on the keyboard's Done, or when the row goes away
+ * (e.g. the line was ticked) — so typing "12,50" is one change, not five synced edits.
+ */
+@Composable
+private fun AmountField(
+    value: Double?,
+    placeholder: String,
+    prefix: String,
+    suffix: String,
+    onCommit: (Double?) -> Unit,
+    modifier: Modifier = Modifier,
+    maxDecimals: Int = 2,
+) {
+    fun show(v: Double?) = v?.let { ShoppingMath.plain(it, maxDecimals) } ?: ""
+    var text by remember { mutableStateOf(show(value)) }
+    var focused by remember { mutableStateOf(false) }
+    // Follow changes from elsewhere (sync, undo) unless the user is typing here.
+    LaunchedEffect(value) { if (!focused) text = show(value) }
+    val focusManager = LocalFocusManager.current
+    val latestText by rememberUpdatedState(text)
+    val latestFocused by rememberUpdatedState(focused)
+    val latestCommit by rememberUpdatedState(onCommit)
+    DisposableEffect(Unit) {
+        onDispose { if (latestFocused) latestCommit(ShoppingMath.parseAmount(latestText)) }
+    }
+    val textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = modifier.height(44.dp),
+    ) {
+        Row(Modifier.padding(horizontal = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+            if (prefix.isNotEmpty()) {
+                Text(prefix, style = textStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(2.dp))
+            }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (text.isEmpty()) {
+                    Text(
+                        placeholder,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = text,
+                    onValueChange = { new -> text = new.filter { it.isDigit() || it == '.' || it == ',' } },
+                    singleLine = true,
+                    textStyle = textStyle,
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { state ->
+                        if (focused && !state.isFocused) onCommit(ShoppingMath.parseAmount(text))
+                        focused = state.isFocused
+                    },
+                )
+            }
+            if (suffix.isNotEmpty()) {
+                Spacer(Modifier.width(2.dp))
+                Text(suffix, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** − Qty n + — the calculator's piece counter (never below one). */
+@Composable
+private fun QtyStepper(qty: Double, onChange: (Double) -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = modifier.height(44.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onChange(qty - 1) }, enabled = qty > 1, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Outlined.Remove, contentDescription = stringResource(R.string.calc_qty_less))
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    stringResource(R.string.calc_qty),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(ShoppingMath.plain(qty), style = MaterialTheme.typography.titleSmall)
+            }
+            IconButton(onClick = { onChange(qty + 1) }, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.calc_qty_more))
+            }
+        }
+    }
+}
+
+/** Total up top, then subtotal · tax · remaining budget, then what's already in the trolley. */
+@Composable
+private fun CalculatorSummary(
+    totals: ShoppingMath.Totals,
+    money: MoneyFormat,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.padding(bottom = Spacing.sm),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(start = Spacing.md, end = Spacing.xs, top = Spacing.sm, bottom = Spacing.sm)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.calc_total), style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        money.format(totals.total),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                IconButton(onClick = onSettings) {
+                    Icon(Icons.Outlined.Tune, contentDescription = stringResource(R.string.calc_settings))
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(end = Spacing.sm, top = Spacing.xs)) {
+                SummaryMetric(stringResource(R.string.calc_subtotal), money.format(totals.subtotal), Modifier.weight(1f))
+                SummaryMetric(stringResource(R.string.calc_tax), money.format(totals.tax), Modifier.weight(1f))
+                val remaining = totals.remaining
+                SummaryMetric(
+                    stringResource(R.string.calc_remaining),
+                    remaining?.let { money.format(it) } ?: "--",
+                    Modifier.weight(1f),
+                    valueColor = if (remaining != null && remaining < 0) MaterialTheme.colorScheme.error else null,
+                )
+            }
+            Text(
+                stringResource(R.string.calc_in_cart, money.format(totals.inCart), totals.inCartCount, totals.itemCount),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = Spacing.xs),
+            )
+            if (totals.unpricedCount > 0) {
+                Text(
+                    stringResource(R.string.calc_unpriced, totals.unpricedCount),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryMetric(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: androidx.compose.ui.graphics.Color? = null,
+) {
+    Column(modifier) {
+        Text(label, style = MaterialTheme.typography.labelSmall)
+        Text(
+            value,
+            style = MaterialTheme.typography.titleSmall,
+            color = valueColor ?: MaterialTheme.colorScheme.onSecondaryContainer,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun CalculatorSettingsDialog(
+    current: ShoppingListViewModel.CalculatorSettings,
+    onDismiss: () -> Unit,
+    onSave: (budget: Double, taxRate: Double, symbol: String, weightUnit: String) -> Unit,
+) {
+    var budget by remember { mutableStateOf(if (current.budget > 0) ShoppingMath.plain(current.budget) else "") }
+    var tax by remember { mutableStateOf(if (current.taxRate > 0) ShoppingMath.plain(current.taxRate, 3) else "") }
+    var symbol by remember { mutableStateOf(current.symbol) }
+    var unit by remember { mutableStateOf(current.weightUnit) }
+    val decimal = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.calc_settings)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = budget,
+                    onValueChange = { budget = it },
+                    label = { Text(stringResource(R.string.calc_budget)) },
+                    singleLine = true,
+                    keyboardOptions = decimal,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = tax,
+                    onValueChange = { tax = it },
+                    label = { Text(stringResource(R.string.calc_tax_rate)) },
+                    singleLine = true,
+                    keyboardOptions = decimal,
+                    modifier = Modifier.fillMaxWidth().padding(top = Spacing.sm),
+                )
+                OutlinedTextField(
+                    value = symbol,
+                    onValueChange = { symbol = it.take(4) },
+                    label = { Text(stringResource(R.string.calc_currency)) },
+                    placeholder = { Text(MoneyFormat("").symbol) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = Spacing.sm),
+                )
+                OutlinedTextField(
+                    value = unit,
+                    onValueChange = { unit = it.take(6) },
+                    label = { Text(stringResource(R.string.calc_weight_unit)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = Spacing.sm),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(
+                    ShoppingMath.parseAmount(budget) ?: 0.0,
+                    ShoppingMath.parseAmount(tax) ?: 0.0,
+                    symbol,
+                    unit,
+                )
+            }) { Text(stringResource(R.string.calc_save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.calc_cancel)) }
+        },
+    )
 }

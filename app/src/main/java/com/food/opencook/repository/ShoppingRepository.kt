@@ -26,6 +26,8 @@ import com.food.opencook.util.Numbers
 import com.food.opencook.sync.MessageRecorder
 import com.food.opencook.sync.ShoppingMessageEncoder
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -38,6 +40,14 @@ class ShoppingRepository @Inject constructor(
     private val pantryRepository: PantryRepository,
 ) {
     fun observeItems(): Flow<List<ShoppingItemEntity>> = shoppingDao.observeAll()
+
+    /**
+     * Serialises every "add" so the check ("is this already on the list?") and the write
+     * happen as one step. Without it a quick double tap on "add to shopping list" launched
+     * two coroutines that both saw an empty list and both wrote — doubling every quantity.
+     * Not reentrant: public entry points take it, the private *Locked helpers assume it.
+     */
+    private val addLock = Mutex()
 
     /**
      * Everything one [addFromRecipe] call changed, enough to reverse it exactly.
@@ -84,8 +94,38 @@ class ShoppingRepository @Inject constructor(
         sourceDate: String? = null,
         manual: Boolean = false,
     ) {
-        addItemTracked(text, quantity, unit, sourceRecipeId, sourceDate, manual)
+        addLock.withLock { addItemTracked(text, quantity, unit, sourceRecipeId, sourceDate, manual) }
     }
+
+    /** Put a just-deleted line back exactly as it was (Undo) — price and count included. */
+    suspend fun restoreItem(item: ShoppingItemEntity): Unit = addLock.withLock {
+        val restored = item.copy(updatedAt = System.currentTimeMillis())
+        shoppingDao.upsert(restored)
+        messageRecorder.record(ShoppingMessageEncoder.encode(restored))
+    }
+
+    // ---- Shopping-calculator fields ------------------------------------------------------
+
+    private suspend fun update(id: String, change: (ShoppingItemEntity) -> ShoppingItemEntity): Unit = addLock.withLock {
+        val item = shoppingDao.getById(id) ?: return@withLock
+        val updated = change(item)
+        if (updated == item) return@withLock
+        val stamped = updated.copy(updatedAt = System.currentTimeMillis())
+        shoppingDao.upsert(stamped)
+        messageRecorder.record(ShoppingMessageEncoder.encode(stamped))
+    }
+
+    /** Price per piece (or per weight unit in weight mode). Null or ≤ 0 clears it. */
+    suspend fun setPrice(id: String, price: Double?): Unit =
+        update(id) { it.copy(price = price?.takeIf { p -> p > 0 }) }
+
+    /** How many pieces (stepper, never below 1) or the weight (≥ 0) in weight mode. */
+    suspend fun setBuyQty(id: String, qty: Double): Unit =
+        update(id) { it.copy(buyQty = if (it.byWeight) qty.coerceAtLeast(0.0) else qty.coerceAtLeast(1.0)) }
+
+    /** Switch between "per piece" and "by weight". A weight is unknown until entered. */
+    suspend fun setByWeight(id: String, byWeight: Boolean): Unit =
+        update(id) { it.copy(byWeight = byWeight, buyQty = null) }
 
     /**
      * [addItem], reporting what it did: the id of the row that now carries the line, and the
@@ -207,8 +247,10 @@ class ShoppingRepository @Inject constructor(
         messageRecorder.record(all.flatMap { ShoppingMessageEncoder.tombstone(it.id) })
     }
 
-    suspend fun setChecked(id: String, checked: Boolean) {
-        val item = shoppingDao.getById(id) ?: return
+    // Under the lock like the calculator setters: ticking a line while its price field is
+    // still being committed must not let one read-modify-write overwrite the other.
+    suspend fun setChecked(id: String, checked: Boolean): Unit = addLock.withLock {
+        val item = shoppingDao.getById(id) ?: return@withLock
         val updated = item.copy(checked = checked, updatedAt = System.currentTimeMillis())
         shoppingDao.upsert(updated)
         messageRecorder.record(ShoppingMessageEncoder.encode(updated))
@@ -279,6 +321,16 @@ class ShoppingRepository @Inject constructor(
         recipe: RecipeWithDetails,
         sourceDate: String? = null,
         scale: Double = 1.0,
+    ): ShoppingAddUndo? = addLock.withLock { addFromRecipeLocked(recipe, sourceDate, scale) }
+
+    private fun involves(item: ShoppingItemEntity, recipeId: String): Boolean =
+        item.sourceRecipeId == recipeId ||
+            item.sourceRecipeIds?.split(',')?.any { it.trim() == recipeId } == true
+
+    private suspend fun addFromRecipeLocked(
+        recipe: RecipeWithDetails,
+        sourceDate: String?,
+        scale: Double,
     ): ShoppingAddUndo? {
         // Idempotent per dish: while this recipe's ingredients are still on the list, don't add
         // them again (a second tap must not double the quantities). Scoped to the planned day
@@ -292,9 +344,20 @@ class ShoppingRepository @Inject constructor(
         // dish permanently un-addable once its visible lines were gone (issue #9).
         val rid = recipe.recipe.id
         val pantryNames = pantryRepository.stockedNames()
+        //
+        // The two entry points also have to see each other: a dish sent from the recipe screen
+        // (no day) and then again from the planner (with a day) used to land twice, because
+        // each only looked at its own rows. And a line several dishes share counts for every
+        // one of them, not just the first contributor.
+        val all = shoppingDao.getAll()
         val existing =
-            if (sourceDate != null) shoppingDao.getAllBySource(rid, sourceDate)
-            else shoppingDao.getOpenByRecipe(rid)
+            if (sourceDate != null) {
+                (shoppingDao.getAllBySource(rid, sourceDate) +
+                    all.filter { !it.checked && it.sourceDate == null && involves(it, rid) })
+                    .distinctBy { it.id }
+            } else {
+                all.filter { !it.checked && involves(it, rid) }
+            }
         if (existing.any { isVisible(it, pantryNames) }) return null
         clearHiddenRemainderOf(rid, existing)
 
@@ -323,7 +386,7 @@ class ShoppingRepository @Inject constructor(
      * Not a general "remove this recipe": that is [removeOpenForRecipe], which cannot restore
      * an amount another dish had contributed first.
      */
-    suspend fun undoAddFromRecipe(undo: ShoppingAddUndo) {
+    suspend fun undoAddFromRecipe(undo: ShoppingAddUndo): Unit = addLock.withLock {
         val createdIds = undo.created.toSet()
         undo.modified.filterNot { it.id in createdIds }.forEach { before ->
             shoppingDao.upsert(before)
@@ -346,10 +409,12 @@ class ShoppingRepository @Inject constructor(
         newRecipe: RecipeWithDetails,
         scale: Double = 1.0,
     ) {
-        shoppingDao.getBySource(oldRecipeId, date).forEach { item ->
-            shoppingDao.deleteById(item.id)
-            messageRecorder.record(ShoppingMessageEncoder.tombstone(item.id))
+        addLock.withLock {
+            shoppingDao.getBySource(oldRecipeId, date).forEach { item ->
+                shoppingDao.deleteById(item.id)
+                messageRecorder.record(ShoppingMessageEncoder.tombstone(item.id))
+            }
+            addFromRecipeLocked(newRecipe, sourceDate = date, scale = scale)
         }
-        addFromRecipe(newRecipe, sourceDate = date, scale = scale)
     }
 }

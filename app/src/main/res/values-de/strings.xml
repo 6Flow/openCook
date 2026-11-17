@@ -697,4 +697,26 @@
     <string name="about_privacy_subtitle">Kein Konto, keine Cloud, kein Tracking. Der Abgleich bleibt in deinem Netz.</string>
     <string name="about_support">Projekt unterstützen</string>
     <string name="about_support_subtitle">GitHub-Sponsor werden</string>
+    <!-- Shopping calculator -->
+    <string name="calc_total">Gesamt</string>
+    <string name="calc_subtotal">Zwischensumme</string>
+    <string name="calc_tax">Steuer</string>
+    <string name="calc_remaining">Übrig</string>
+    <string name="calc_in_cart">Im Wagen: %1$s (%2$d von %3$d)</string>
+    <string name="calc_unpriced">%1$d ohne Preis</string>
+    <string name="calc_settings">Budget &amp; Steuer</string>
+    <string name="calc_budget">Budget (0 = keins)</string>
+    <string name="calc_tax_rate">Aufgeschlagene Steuer in Prozent</string>
+    <string name="calc_currency">Währungssymbol (leer = Gerätestandard)</string>
+    <string name="calc_weight_unit">Gewichtseinheit</string>
+    <string name="calc_price">Preis</string>
+    <string name="calc_price_per">Preis/%1$s</string>
+    <string name="calc_weight">Gewicht</string>
+    <string name="calc_qty">Anz.</string>
+    <string name="calc_qty_more">Eins mehr</string>
+    <string name="calc_qty_less">Eins weniger</string>
+    <string name="calc_mode_toggle">Zwischen Stück und Gewicht wechseln</string>
+    <string name="calc_in_cart_section">Im Wagen</string>
+    <string name="calc_cancel">Abbrechen</string>
+    <string name="calc_save">Speichern</string>
 </resources>

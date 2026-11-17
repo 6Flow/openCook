@@ -37,6 +37,9 @@ object ShoppingMessageEncoder {
         FieldChange(d, item.id, "sourceDate", str(item.sourceDate)),
         FieldChange(d, item.id, "manual", item.manual.toString()),
         FieldChange(d, item.id, "sourceRecipeIds", str(item.sourceRecipeIds)),
+        FieldChange(d, item.id, "price", item.price?.toString() ?: "null"),
+        FieldChange(d, item.id, "buyQty", item.buyQty?.toString() ?: "null"),
+        FieldChange(d, item.id, "byWeight", item.byWeight.toString()),
         FieldChange(d, item.id, SyncDatasets.COLUMN_DELETED, "false"),
     )
 
