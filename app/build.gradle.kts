@@ -44,7 +44,7 @@ android {
 
         // Launcher label as a generated resource so the second test identity can
         // override it (see the debug2 build type).
-        resValue("string", "app_name", "openCook")
+        resValue("string", "app_name", "Cooking book")
     }
 
     // F-Droid: keep the APK free of the Google-signed dependency-metadata block.
@@ -95,7 +95,7 @@ android {
         debug {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
-            resValue("string", "app_name", "openCook DEV")
+            resValue("string", "app_name", "Cooking book")
         }
         release {
             signingConfig = signingConfigs.getByName("release")

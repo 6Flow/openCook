@@ -400,7 +400,6 @@ class StoreScreenshotTest {
         settings.setLocalOnly(true)
         settings.setHouseholdSize(2)
         settings.setDynamicColor(false)
-        settings.setSwipeHintSeenShopping()
         settings.setSwipeHintSeenPantry()
         settings.setSwipeHintSeenPlan()
 

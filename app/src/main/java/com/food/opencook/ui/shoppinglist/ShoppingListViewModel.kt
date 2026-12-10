@@ -72,12 +72,6 @@ class ShoppingListViewModel @Inject constructor(
     private val settings: SettingsRepository,
 ) : ViewModel() {
 
-    /** One-time swipe peek-hint gate for the shopping list. */
-    val swipeHintSeen: StateFlow<Boolean> =
-        settings.swipeHintSeenShopping.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
-
-    fun markSwipeHintSeen() = viewModelScope.launch { settings.setSwipeHintSeenShopping() }
-
     /** Learned "name → aisle" corrections; beats the keyword heuristic when grouping. */
     val overrides: StateFlow<Map<String, GroceryCategory>> =
         overrideRepository.observeOverrides()

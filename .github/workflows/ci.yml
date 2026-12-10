@@ -24,8 +24,9 @@ jobs:
           distribution: "zulu"
           java-version: "21"
 
+      # Log kept so a failed build can be read without opening the Actions page.
       - name: Build APK
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug --console=plain 2>&1 | tee build.log
 
       # Re-publish the rolling "dev-build" prerelease at the current commit. Uses the
       # preinstalled gh CLI with the workflow's contents:write token (the old
@@ -47,3 +48,21 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "openCook development build" \
             --notes-file release-notes.md
+          gh release delete build-failed --yes --cleanup-tag || true
+
+      # On failure, publish the compiler errors as a "build-failed" prerelease note.
+      - name: Report build failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "Build failed at $(git rev-parse --short HEAD)"
+            echo
+            echo '```'
+            grep -E '^e: |error:|What went wrong' -A2 build.log | head -120 || true
+            echo '```'
+          } > failure.md
+          gh release delete build-failed --yes --cleanup-tag || true
+          gh release create build-failed --prerelease --target "$GITHUB_SHA" \
+            --title "Build failed" --notes-file failure.md

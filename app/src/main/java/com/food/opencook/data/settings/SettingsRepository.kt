@@ -89,9 +89,9 @@ class SettingsRepository @Inject constructor(
     val localOnly: Flow<Boolean> = pref { it[LOCAL_ONLY] ?: false }
 
     /** Whether the one-time swipe peek-hint has been shown — tracked per list, so the
-     *  shopping list, the pantry and the meal planner each demonstrate the gesture once.
-     *  They are separate keys because the gestures mean different things in each. */
-    val swipeHintSeenShopping: Flow<Boolean> = pref { it[SWIPE_HINT_SEEN_SHOPPING] ?: false }
+     *  pantry and the meal planner each demonstrate the gesture once. They are separate
+     *  keys because the gestures mean different things in each. (The shopping list has no
+     *  swipe any more.) */
     val swipeHintSeenPantry: Flow<Boolean> = pref { it[SWIPE_HINT_SEEN_PANTRY] ?: false }
     val swipeHintSeenPlan: Flow<Boolean> = pref { it[SWIPE_HINT_SEEN_PLAN] ?: false }
 
@@ -113,10 +113,6 @@ class SettingsRepository @Inject constructor(
             it[CURRENCY_SYMBOL] = symbol.trim()
             it[WEIGHT_UNIT] = weightUnit.trim().ifEmpty { "kg" }
         }
-    }
-
-    suspend fun setSwipeHintSeenShopping() {
-        dataStore.edit { it[SWIPE_HINT_SEEN_SHOPPING] = true }
     }
 
     suspend fun setSwipeHintSeenPantry() {
@@ -357,7 +353,6 @@ class SettingsRepository @Inject constructor(
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val FONT_SCALE = floatPreferencesKey("font_scale")
         val LOCAL_ONLY = booleanPreferencesKey("local_only")
-        val SWIPE_HINT_SEEN_SHOPPING = booleanPreferencesKey("swipe_hint_seen_shopping")
         val SHOPPING_BUDGET = floatPreferencesKey("shopping_budget")
         val SHOPPING_TAX_RATE = floatPreferencesKey("shopping_tax_rate")
         val CURRENCY_SYMBOL = stringPreferencesKey("currency_symbol")
